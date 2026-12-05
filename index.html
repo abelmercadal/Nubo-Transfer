@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1A1921">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-TyAZicoeRorEBKOmJAOWDI77cQDtxj6BmYkMhXkWxEE='; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Nubo Transfer</title>
+<style>
+  :root { --bg:#FFFFFF; --card:#F5F4F2; --field:rgba(26,25,33,.05); --text:#1A1921; --weak:#6E6B7B; --foot:rgba(26,25,33,.45); --accent:#6D4AFF; --bad:#E5283F;
+    --glow:radial-gradient(70% 45% at 100% 0%, rgba(157,123,255,.22), transparent 70%); }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1A1921; --card:#26252B; --field:rgba(255,255,255,.06); --text:#FFFFFF; --weak:#A7A4B5; --foot:rgba(255,255,255,.42); --bad:#F5385A;
+      --glow:radial-gradient(70% 45% at 100% 0%, rgba(157,123,255,.28), transparent 70%); }
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  html, body { margin: 0; min-height: 100%; }
+  body { font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text);
+    background-image: var(--glow); background-attachment: fixed;
+    display: flex; justify-content: center; padding: max(28px, env(safe-area-inset-top)) 18px 40px; }
+  main { width: 100%; max-width: 560px; }
+  .brand { display: flex; align-items: center; gap: 12px; justify-content: center; margin-bottom: 26px; font-weight: 700; font-size: 26px; line-height: 1; }
+  .brand svg { width: 44px; height: 44px; }
+  .card { background: var(--card); border-radius: 16px; padding: 20px; }
+  h1 { font-size: 19px; margin: 0 0 12px; overflow-wrap: anywhere; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--field); border-radius: 10px; padding: 14px; font: 15px/1.5 ui-monospace, Menlo, Consolas, monospace; user-select: text; }
+  .muted { color: var(--weak); font-size: 13.5px; }
+  .row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  button, input { font: inherit; }
+  button { height: 42px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; padding: 0 18px; cursor: pointer; }
+  button.ghost { background: var(--field); color: var(--text); }
+  input { flex: 1; min-width: 0; height: 42px; border-radius: 10px; border: 1px solid transparent; background: var(--field); color: var(--text); padding: 0 12px; outline: none; }
+  input:focus { border-color: var(--accent); }
+  .bad { color: var(--bad); }
+  footer { text-align: center; margin-top: 26px; color: var(--foot); font-size: 13.5px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <svg viewBox="150 150 724 724" aria-hidden="true"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E6BFF"/><stop offset=".55" stop-color="#C86DF0"/><stop offset="1" stop-color="#F06FC0"/></linearGradient><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9D7BFF"/><stop offset="1" stop-color="#6D4AFF"/></linearGradient></defs><path d="M310 480V392C310 280.4 400.4 190 512 190C623.6 190 714 280.4 714 392V480H630V392C630 326.8 577.2 274 512 274C446.8 274 394 326.8 394 392V480Z" fill="url(#b)"/><path d="M286 432H738A100 100 0 0 1 838 532V732A100 100 0 0 1 738 832H286A100 100 0 0 1 186 732V532A100 100 0 0 1 286 432Z M512 507C551.8 507 584 539.2 584 579C584 605.6 569.6 628.8 548 641.3L562 733C564 745.6 554.4 757 541.6 757H482.4C469.6 757 460 745.6 462 733L476 641.3C454.4 628.8 440 605.6 440 579C440 539.2 472.2 507 512 507Z" fill-rule="evenodd" fill="url(#a)"/></svg>
+    <span>Nubo Transfer</span>
+  </div>
+  <div class="card" id="box">
+    <p class="muted" id="status">Descifrando en tu navegador…</p>
+    <div id="ask" hidden>
+      <h1>Este envío está protegido</h1>
+      <p class="muted">Escribe la contraseña que te han dado.</p>
+      <div class="row"><input id="pw" type="password" autocomplete="off" placeholder="Contraseña"><button id="go">Abrir</button></div>
+      <p class="bad" id="err"></p>
+    </div>
+    <div id="out" hidden>
+      <h1 id="name"></h1>
+      <div class="text" id="text"></div>
+      <div class="row"><button id="copy">Copiar</button><button class="ghost" id="show" hidden>Mostrar</button></div>
+      <p class="muted" id="exp"></p>
+    </div>
+  </div>
+  <footer>Cifrado de extremo a extremo: el contenido viaja dentro del enlace, después de «#», y esa parte nunca se envía a ningún servidor (tampoco a GitHub, que solo sirve esta página). Se descifra aquí, en tu dispositivo.</footer>
+</main>
+<script>
+// Mismo formato que pass/send.go y ios/Shared/PassLinks.swift:
+//   #1.<datos>.<clave>   ó   #1p.<datos>.<sal> (PBKDF2-SHA256, 600.000 vueltas)
+//   datos = nonce(12) ‖ AES-256-GCM(JSON) con AAD "nubopass-send-v1"; base64url sin «=».
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var enc = new TextEncoder();
+  function b64(s) {
+    s = s.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    var bin = atob(s), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function fail(msg) { $('status').hidden = false; $('status').textContent = msg; $('status').className = 'bad'; }
+  var frag = location.hash.slice(1);
+  // Se quita el secreto de la barra de direcciones y del historial.
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  var parts = frag.split('.');
+  if (parts.length !== 3 || (parts[0] !== '1' && parts[0] !== '1p')) { fail('Este enlace no es válido o está incompleto.'); return; }
+  var data, tail;
+  try { data = b64(parts[1]); tail = b64(parts[2]); } catch (e) { fail('Este enlace está dañado.'); return; }
+  if (!window.crypto || !crypto.subtle) { fail('Tu navegador no puede descifrar esto (abre la página con https).'); return; }
+
+  function open(keyBytes) {
+    return crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['decrypt']).then(function (key) {
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12), additionalData: enc.encode('nubopass-send-v1') }, key, data.slice(12));
+    }).then(function (plain) {
+      var p = JSON.parse(new TextDecoder().decode(plain));
+      if (p.expires && Date.now() > p.expires) { $('ask').hidden = true; fail('Este envío ha caducado.'); return; }
+      show(p);
+    });
+  }
+  function show(p) {
+    $('status').hidden = true; $('ask').hidden = true; $('out').hidden = false;
+    $('name').textContent = p.name || 'Transfer';
+    var hidden = !!p.hidden;
+    var paint = function () { $('text').textContent = hidden ? '•'.repeat(Math.min(24, Math.max(8, (p.text || '').length))) : p.text; };
+    paint();
+    if (hidden) { $('show').hidden = false; $('show').onclick = function () { hidden = !hidden; $('show').textContent = hidden ? 'Mostrar' : 'Ocultar'; paint(); }; }
+    $('copy').onclick = function () { navigator.clipboard.writeText(p.text).then(function () { $('copy').textContent = 'Copiado'; }); };
+    if (p.expires) $('exp').textContent = 'Caduca el ' + new Date(p.expires).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' }) + '.';
+  }
+  if (parts[0] === '1') {
+    if (tail.length !== 32) { fail('Este enlace está dañado.'); return; }
+    open(tail).catch(function () { fail('No se pudo descifrar: el enlace está dañado.'); });
+    return;
+  }
+  $('status').hidden = true; $('ask').hidden = false;
+  var go = function () {
+    $('err').textContent = ''; $('go').disabled = true; $('go').textContent = 'Comprobando…';
+    crypto.subtle.importKey('raw', enc.encode($('pw').value), 'PBKDF2', false, ['deriveBits']).then(function (k) {
+      return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: tail, iterations: 600000 }, k, 256);
+    }).then(function (bits) { return open(new Uint8Array(bits)); })
+      .catch(function () { $('err').textContent = 'Contraseña incorrecta.'; })
+      .then(function () { $('go').disabled = false; $('go').textContent = 'Abrir'; });
+  };
+  $('go').onclick = go;
+  $('pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  $('pw').focus();
+})();
+</script>
+</body>
+</html>
