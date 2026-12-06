@@ -8,7 +8,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1A1921">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-TyAZicoeRorEBKOmJAOWDI77cQDtxj6BmYkMhXkWxEE='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-tB97ql92ee6DPiCCgKKyq9FDBTBgjbg0WsPQXC/B/nE='; connect-src https://*.ts.net:8443 https://*.ts.net; worker-src 'self'; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Nubo Transfer</title>
 <style>
   :root { --bg:#FFFFFF; --card:#F5F4F2; --field:rgba(26,25,33,.05); --text:#1A1921; --weak:#6E6B7B; --foot:rgba(26,25,33,.45); --accent:#6D4AFF; --bad:#E5283F;
@@ -38,6 +38,19 @@
   input:focus { border-color: var(--accent); }
   .bad { color: var(--bad); }
   footer { text-align: center; margin-top: 26px; color: var(--foot); font-size: 13.5px; }
+  .files { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .file { display: flex; align-items: center; gap: 12px; background: var(--field); border-radius: 12px; padding: 12px; }
+  .file .ic { width: 40px; height: 40px; flex: none; border-radius: 10px; background: linear-gradient(135deg,#9D7BFF,#6D4AFF); display: grid; place-items: center; }
+  .file .ic svg { width: 20px; height: 20px; }
+  .file .meta { flex: 1; min-width: 0; }
+  .file .nm { font-weight: 600; overflow-wrap: anywhere; line-height: 1.3; }
+  .file .sz { color: var(--weak); font-size: 13px; }
+  .file button { height: 36px; padding: 0 14px; font-size: 14.5px; flex: none; }
+  .bar { height: 6px; border-radius: 99px; background: var(--field); overflow: hidden; margin-top: 7px; }
+  .bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg,#8E6BFF,#C86DF0 60%,#F06FC0); transition: width .3s; }
+  .host { font-size: 13px; margin-top: 12px; display: flex; align-items: center; gap: 7px; color: var(--weak); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--weak); flex: none; }
+  .dot.ok { background: #2BB673; } .dot.bad { background: var(--bad); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -57,21 +70,29 @@
     </div>
     <div id="out" hidden>
       <h1 id="name"></h1>
-      <div class="text" id="text"></div>
-      <div class="row"><button id="copy">Copiar</button><button class="ghost" id="show" hidden>Mostrar</button></div>
+      <div id="textbox">
+        <div class="text" id="text"></div>
+        <div class="row"><button id="copy">Copiar</button><button class="ghost" id="show" hidden>Mostrar</button></div>
+      </div>
+      <div class="files" id="files" hidden></div>
+      <div class="row" id="allrow" hidden><button id="all">Descargar todo</button></div>
+      <p class="host" id="host" hidden><span class="dot" id="hdot"></span><span id="htext"></span></p>
       <p class="muted" id="exp"></p>
     </div>
   </div>
-  <footer>Cifrado de extremo a extremo: el contenido viaja dentro del enlace, después de «#», y esa parte nunca se envía a ningún servidor (tampoco a GitHub, que solo sirve esta página). Se descifra aquí, en tu dispositivo.</footer>
+  <footer>Cifrado de extremo a extremo: la clave viaja dentro del enlace, después de «#», y esa parte nunca se envía a ningún servidor (tampoco a GitHub, que solo sirve esta página). Los archivos llegan cifrados y se descifran aquí, en tu dispositivo.</footer>
 </main>
 <script>
-// Mismo formato que pass/send.go y ios/Shared/PassLinks.swift:
+// Mismo formato que pass/send.go, pass/transfer.go y ios/Shared/PassLinks.swift:
 //   #1.<datos>.<clave>   ó   #1p.<datos>.<sal> (PBKDF2-SHA256, 600.000 vueltas)
 //   datos = nonce(12) ‖ AES-256-GCM(JSON) con AAD "nubopass-send-v1"; base64url sin «=».
+//   v2: además host (equipo de Nubo Transfer) y files [{id,name,size,type,key}]: cada archivo, cifrado por trozos de
+//   4 MiB (AES-256-GCM, nonce = nº de trozo, AAD "nubo-transfer-v1" ‖ nº(8) ‖ último(1)), se baja de host/t/<id>.
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var enc = new TextEncoder();
+  var CHUNK = 4194304, TAG = 16;
   function b64(s) {
     s = s.replace(/-/g, '+').replace(/_/g, '/');
     while (s.length % 4) s += '=';
@@ -79,6 +100,12 @@
     for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   }
+  function size(n) {
+    var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(n < 10 ? 1 : 0) : String(n)).replace('.', ',') + ' ' + u[i];
+  }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function fail(msg) { $('status').hidden = false; $('status').textContent = msg; $('status').className = 'bad'; }
   var frag = location.hash.slice(1);
   // Se quita el secreto de la barra de direcciones y del historial.
@@ -101,13 +128,142 @@
   function show(p) {
     $('status').hidden = true; $('ask').hidden = true; $('out').hidden = false;
     $('name').textContent = p.name || 'Transfer';
+    var text = p.text || '';
+    if (!text) $('textbox').hidden = true;
     var hidden = !!p.hidden;
-    var paint = function () { $('text').textContent = hidden ? '•'.repeat(Math.min(24, Math.max(8, (p.text || '').length))) : p.text; };
+    var paint = function () { $('text').textContent = hidden ? '•'.repeat(Math.min(24, Math.max(8, text.length))) : text; };
     paint();
     if (hidden) { $('show').hidden = false; $('show').onclick = function () { hidden = !hidden; $('show').textContent = hidden ? 'Mostrar' : 'Ocultar'; paint(); }; }
-    $('copy').onclick = function () { navigator.clipboard.writeText(p.text).then(function () { $('copy').textContent = 'Copiado'; }); };
+    $('copy').onclick = function () { navigator.clipboard.writeText(text).then(function () { $('copy').textContent = 'Copiado'; }); };
     if (p.expires) $('exp').textContent = 'Caduca el ' + new Date(p.expires).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' }) + '.';
+    if (p.files && p.files.length && p.host) showFiles(p);
   }
+
+  // ---------- archivos ----------
+  var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var swReady = null;
+  function serviceWorker() {
+    if (swReady) return swReady;
+    swReady = (!isIOS && 'serviceWorker' in navigator && window.ReadableStream)
+      ? Promise.race([
+          navigator.serviceWorker.register('sw.js', { scope: './' }).then(function () { return navigator.serviceWorker.ready; }).then(function (r) { return r.active; }),
+          new Promise(function (ok) { setTimeout(function () { ok(null); }, 5000); })
+        ]).catch(function () { return null; })
+      : Promise.resolve(null);
+    return swReady;
+  }
+  serviceWorker();
+
+  // Dónde va lo descifrado: directo al disco (service worker), o en memoria y al final se descarga (iPhone).
+  function sink(f) {
+    return serviceWorker().then(function (sw) {
+      if (!sw) {
+        var parts = [];
+        return { write: function (b) { parts.push(b); }, close: function () {
+          var url = URL.createObjectURL(new Blob(parts, { type: f.type || 'application/octet-stream' }));
+          var a = el('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+        }, abort: function () { parts = []; } };
+      }
+      return new Promise(function (resolve) {
+        var ch = new MessageChannel(), id = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+        ch.port1.onmessage = function (m) {
+          if (m.data && m.data.ready) {
+            var fr = el('iframe'); fr.hidden = true; fr.src = 'dl/' + id; document.body.appendChild(fr);
+            setTimeout(function () { fr.remove(); }, 120000);
+            resolve({ write: function (b) { ch.port1.postMessage({ chunk: b.buffer }, [b.buffer]); },
+              close: function () { ch.port1.postMessage({ done: true }); }, abort: function () { ch.port1.postMessage({ abort: true }); } });
+          }
+        };
+        sw.postMessage({ type: 'dl', id: id, name: f.name, size: f.size }, [ch.port2]);
+      });
+    });
+  }
+
+  function download(host, f, ui) {
+    var chunks = Math.max(1, Math.ceil(f.size / CHUNK)), key, out, got = 0, idx = 0, queued = 0;
+    var buf = new Uint8Array(CHUNK + TAG), fill = 0;
+    ui.btn.disabled = true; ui.btn.textContent = 'Descargando…'; ui.bar.hidden = false;
+    function progress() { ui.fill.style.width = (f.size ? Math.min(100, got / f.size * 100) : 100).toFixed(1) + '%'; ui.sz.textContent = size(got) + ' de ' + size(f.size); }
+    function piece(bytes) { // descifra el trozo idx
+      var last = idx === chunks - 1, aad = new Uint8Array(16 + 9), iv = new Uint8Array(12), dv = new DataView(iv.buffer);
+      aad.set(enc.encode('nubo-transfer-v1')); new DataView(aad.buffer).setUint32(16 + 4, idx); aad[24] = last ? 1 : 0;
+      dv.setUint32(8, idx);
+      var n = idx++;
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv, additionalData: aad }, key, bytes).then(function (plain) {
+        plain = new Uint8Array(plain); got += plain.length; out.write(plain); progress();
+      }, function () { throw new Error('El trozo ' + (n + 1) + ' está dañado o alterado.'); });
+    }
+    return crypto.subtle.importKey('raw', b64(f.key), 'AES-GCM', false, ['decrypt']).then(function (k) { key = k; return sink(f); })
+      .then(function (s) { out = s; return fetch(host.replace(/\/$/, '') + '/t/' + f.id, { cache: 'no-store', referrerPolicy: 'no-referrer' }); })
+      .catch(function (e) { if (e && e.message && /dañado/.test(e.message)) throw e; throw new Error('No se llega al equipo que guarda los archivos (puede estar apagado). Prueba más tarde.'); })
+      .then(function (r) {
+        if (r.status === 404) throw new Error('Este archivo ya no existe: ha caducado o lo han borrado.');
+        if (!r.ok) throw new Error('El equipo de los archivos ha respondido con un error (' + r.status + ').');
+        var reader = r.body.getReader(), chain = Promise.resolve();
+        function pump() {
+          return reader.read().then(function (res) {
+            if (res.done) {
+              if (fill > 0) { var rest = buf.slice(0, fill); fill = 0; queued++; chain = chain.then(function () { return piece(rest); }); }
+              return chain;
+            }
+            var v = res.value, off = 0;
+            while (off < v.length) {
+              var take = Math.min(v.length - off, buf.length - fill);
+              buf.set(v.subarray(off, off + take), fill); fill += take; off += take;
+              if (fill === buf.length) {
+                if (++queued > chunks) throw new Error('El archivo es más grande de lo esperado: está alterado.');
+                var full = buf; buf = new Uint8Array(CHUNK + TAG); fill = 0;
+                chain = chain.then((function (b) { return function () { return piece(b); }; })(full));
+              }
+            }
+            return chain.then(pump);
+          });
+        }
+        return pump();
+      })
+      .then(function () {
+        if (idx !== chunks) throw new Error('El archivo ha llegado incompleto.');
+        out.close(); ui.btn.textContent = 'Descargado'; ui.btn.className = 'ghost'; ui.sz.textContent = size(f.size) + ' · descifrado';
+      }, function (e) {
+        if (out) out.abort();
+        ui.btn.disabled = false; ui.btn.textContent = 'Reintentar'; ui.sz.textContent = e.message; ui.sz.className = 'sz bad';
+        throw e;
+      });
+  }
+
+  function showFiles(p) {
+    var list = $('files'); list.hidden = false;
+    var uis = p.files.map(function (f) {
+      var row = el('div', 'file'), ic = el('div', 'ic'), meta = el('div', 'meta'), btn = el('button', null, 'Descargar');
+      ic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14 3.5V8h5"/></svg>';
+      var nm = el('div', 'nm', f.name), sz = el('div', 'sz', size(f.size)), bar = el('div', 'bar'), fill = el('i');
+      bar.appendChild(fill); bar.hidden = true;
+      meta.appendChild(nm); meta.appendChild(sz); meta.appendChild(bar);
+      row.appendChild(ic); row.appendChild(meta); row.appendChild(btn); list.appendChild(row);
+      var ui = { btn: btn, sz: sz, bar: bar, fill: fill };
+      btn.onclick = function () { ui.sz.className = 'sz'; download(p.host, f, ui).catch(function () {}); };
+      return { f: f, ui: ui };
+    });
+    if (uis.length > 1) {
+      $('allrow').hidden = false;
+      $('all').onclick = function () {
+        $('all').disabled = true;
+        uis.reduce(function (c, u) { return c.then(function () { return u.ui.btn.textContent === 'Descargado' ? null : download(p.host, u.f, u.ui).catch(function () {}); }); }, Promise.resolve())
+          .then(function () { $('all').disabled = false; });
+      };
+    }
+    // ¿Está encendido el equipo con los archivos?
+    $('host').hidden = false; $('htext').textContent = 'Comprobando el equipo con los archivos…';
+    var total = p.files.reduce(function (a, f) { return a + (f.size || 0); }, 0);
+    fetch(p.host.replace(/\/$/, '') + '/health', { cache: 'no-store', referrerPolicy: 'no-referrer' }).then(function (r) { return r.json(); }).then(function () {
+      $('hdot').className = 'dot ok'; $('htext').textContent = p.files.length + (p.files.length === 1 ? ' archivo' : ' archivos') + ' · ' + size(total) + ' · listo para descargar';
+    }, function () {
+      $('hdot').className = 'dot bad'; $('htext').textContent = 'El equipo que guarda los archivos no responde ahora (puede estar apagado). Prueba más tarde.';
+    });
+    if (isIOS && total > 1536 * 1048576) $('htext').textContent += ' En iPhone, los archivos muy grandes se descargan mejor desde un ordenador.';
+  }
+
   if (parts[0] === '1') {
     if (tail.length !== 32) { fail('Este enlace está dañado.'); return; }
     open(tail).catch(function () { fail('No se pudo descifrar: el enlace está dañado.'); });
