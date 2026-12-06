@@ -8,7 +8,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1A1921">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-tB97ql92ee6DPiCCgKKyq9FDBTBgjbg0WsPQXC/B/nE='; connect-src https://*.ts.net:8443 https://*.ts.net; worker-src 'self'; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-JPoAcE95h9LW2UYK4BDsjr4FTqJ0Qv66QuLbh5nY/I4='; connect-src https://*.ts.net:8443 https://*.ts.net; worker-src 'self'; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Nubo Transfer</title>
 <style>
   :root { --bg:#FFFFFF; --card:#F5F4F2; --field:rgba(26,25,33,.05); --text:#1A1921; --weak:#6E6B7B; --foot:rgba(26,25,33,.45); --accent:#6D4AFF; --bad:#E5283F;
@@ -181,21 +181,33 @@
   }
 
   function download(host, f, ui) {
-    var chunks = Math.max(1, Math.ceil(f.size / CHUNK)), key, out, got = 0, idx = 0, queued = 0;
+    var chunks = Math.max(1, Math.ceil(f.size / CHUNK)), key, out, got = 0, idx = 0, queued = 0, recv = 0, t0 = 0, lastData = 0, watch = null;
+    var csize = f.size + chunks * TAG;
     var buf = new Uint8Array(CHUNK + TAG), fill = 0;
     ui.btn.disabled = true; ui.btn.textContent = 'Descargando…'; ui.bar.hidden = false;
-    function progress() { ui.fill.style.width = (f.size ? Math.min(100, got / f.size * 100) : 100).toFixed(1) + '%'; ui.sz.textContent = size(got) + ' de ' + size(f.size); }
+    function progress() { // lo que ha llegado por la red (no espera a descifrar cada trozo de 4 MB)
+      var secs = Math.max(0.5, (Date.now() - t0) / 1000), speed = recv / secs;
+      ui.fill.style.width = (csize ? Math.min(100, recv / csize * 100) : 100).toFixed(1) + '%';
+      var t = size(Math.min(recv, f.size)) + ' de ' + size(f.size);
+      if (recv > 0) { t += ' · ' + size(speed) + '/s'; var left = (csize - recv) / Math.max(speed, 1); if (left > 5) t += ' · quedan ' + (left < 90 ? Math.round(left) + ' s' : left < 5400 ? Math.round(left / 60) + ' min' : (left / 3600).toFixed(1).replace('.', ',') + ' h'); }
+      ui.sz.textContent = t;
+    }
     function piece(bytes) { // descifra el trozo idx
       var last = idx === chunks - 1, aad = new Uint8Array(16 + 9), iv = new Uint8Array(12), dv = new DataView(iv.buffer);
       aad.set(enc.encode('nubo-transfer-v1')); new DataView(aad.buffer).setUint32(16 + 4, idx); aad[24] = last ? 1 : 0;
       dv.setUint32(8, idx);
       var n = idx++;
       return crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv, additionalData: aad }, key, bytes).then(function (plain) {
-        plain = new Uint8Array(plain); got += plain.length; out.write(plain); progress();
+        plain = new Uint8Array(plain); got += plain.length; out.write(plain);
       }, function () { throw new Error('El trozo ' + (n + 1) + ' está dañado o alterado.'); });
     }
     return crypto.subtle.importKey('raw', b64(f.key), 'AES-GCM', false, ['decrypt']).then(function (k) { key = k; return sink(f); })
-      .then(function (s) { out = s; return fetch(host.replace(/\/$/, '') + '/t/' + f.id, { cache: 'no-store', referrerPolicy: 'no-referrer' }); })
+      .then(function (s) {
+        out = s; t0 = lastData = Date.now(); ui.sz.textContent = 'Conectando con el equipo de los archivos…';
+        watch = setInterval(function () {
+          if (Date.now() - lastData > 25000) ui.sz.textContent = 'No llega nada desde hace ' + Math.round((Date.now() - lastData) / 1000) + ' s: el equipo no responde o la conexión va muy lenta.';
+        }, 5000);
+        return fetch(host.replace(/\/$/, '') + '/t/' + f.id, { cache: 'no-store', referrerPolicy: 'no-referrer' }); })
       .catch(function (e) { if (e && e.message && /dañado/.test(e.message)) throw e; throw new Error('No se llega al equipo que guarda los archivos (puede estar apagado). Prueba más tarde.'); })
       .then(function (r) {
         if (r.status === 404) throw new Error('Este archivo ya no existe: ha caducado o lo han borrado.');
@@ -208,6 +220,7 @@
               return chain;
             }
             var v = res.value, off = 0;
+            recv += v.length; lastData = Date.now(); progress();
             while (off < v.length) {
               var take = Math.min(v.length - off, buf.length - fill);
               buf.set(v.subarray(off, off + take), fill); fill += take; off += take;
@@ -223,9 +236,11 @@
         return pump();
       })
       .then(function () {
+        clearInterval(watch);
         if (idx !== chunks) throw new Error('El archivo ha llegado incompleto.');
-        out.close(); ui.btn.textContent = 'Descargado'; ui.btn.className = 'ghost'; ui.sz.textContent = size(f.size) + ' · descifrado';
+        out.close(); ui.btn.textContent = 'Descargado'; ui.btn.className = 'ghost'; ui.fill.style.width = '100%'; ui.sz.textContent = size(f.size) + ' · descifrado' + (isIOS ? ' · mira en Descargas (icono ⬇ de Safari)' : '');
       }, function (e) {
+        clearInterval(watch);
         if (out) out.abort();
         ui.btn.disabled = false; ui.btn.textContent = 'Reintentar'; ui.sz.textContent = e.message; ui.sz.className = 'sz bad';
         throw e;
