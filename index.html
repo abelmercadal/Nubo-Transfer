@@ -8,7 +8,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1A1921">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-JPoAcE95h9LW2UYK4BDsjr4FTqJ0Qv66QuLbh5nY/I4='; connect-src https://*.ts.net:8443 https://*.ts.net; worker-src 'self'; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-o4sA4coqYWVGo5SSF5bkzucihXpYQspyvseXeevCzP4='; connect-src https://*.trycloudflare.com https://api.github.com https://raw.githubusercontent.com https://*.ts.net:8443 https://*.ts.net; worker-src 'self'; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Nubo Transfer</title>
 <style>
   :root { --bg:#FFFFFF; --card:#F5F4F2; --field:rgba(26,25,33,.05); --text:#1A1921; --weak:#6E6B7B; --foot:rgba(26,25,33,.45); --accent:#6D4AFF; --bad:#E5283F;
@@ -247,6 +247,22 @@
       });
   }
 
+  // «github:dueño/repo» = la dirección actual del equipo está en host.json de ese repo (cambia al reiniciar el túnel).
+  var resolved = null;
+  function hostOf(p) {
+    if (resolved) return resolved;
+    var h = (p.host || '').replace(/\/+$/, '');
+    if (h.indexOf('github:') !== 0) return (resolved = Promise.resolve(h));
+    var repo = h.slice(7);
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return (resolved = Promise.reject(new Error('Enlace no válido.')));
+    var read = function (r) { if (!r.ok) throw new Error(); return r.json(); };
+    resolved = fetch('https://api.github.com/repos/' + repo + '/contents/host.json', { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw+json' } }).then(read)
+      .catch(function () { return fetch('https://raw.githubusercontent.com/' + repo + '/HEAD/host.json', { cache: 'no-store' }).then(read); })
+      .then(function (j) { if (!j || !/^https?:\/\//.test(j.host)) throw new Error(); return j.host.replace(/\/+$/, ''); });
+    resolved.catch(function () { resolved = null; });
+    return resolved;
+  }
+
   function showFiles(p) {
     var list = $('files'); list.hidden = false;
     var uis = p.files.map(function (f) {
@@ -257,21 +273,21 @@
       meta.appendChild(nm); meta.appendChild(sz); meta.appendChild(bar);
       row.appendChild(ic); row.appendChild(meta); row.appendChild(btn); list.appendChild(row);
       var ui = { btn: btn, sz: sz, bar: bar, fill: fill };
-      btn.onclick = function () { ui.sz.className = 'sz'; download(p.host, f, ui).catch(function () {}); };
+      btn.onclick = function () { ui.sz.className = 'sz'; hostOf(p).then(function (h) { return download(h, f, ui); }, function () { ui.sz.className = 'sz bad'; ui.sz.textContent = 'No se encuentra la dirección del equipo con los archivos (¿está encendido?).'; }).catch(function () {}); };
       return { f: f, ui: ui };
     });
     if (uis.length > 1) {
       $('allrow').hidden = false;
       $('all').onclick = function () {
         $('all').disabled = true;
-        uis.reduce(function (c, u) { return c.then(function () { return u.ui.btn.textContent === 'Descargado' ? null : download(p.host, u.f, u.ui).catch(function () {}); }); }, Promise.resolve())
+        uis.reduce(function (c, u) { return c.then(function () { return u.ui.btn.textContent === 'Descargado' ? null : hostOf(p).then(function (h) { return download(h, u.f, u.ui); }).catch(function () {}); }); }, Promise.resolve())
           .then(function () { $('all').disabled = false; });
       };
     }
     // ¿Está encendido el equipo con los archivos?
     $('host').hidden = false; $('htext').textContent = 'Comprobando el equipo con los archivos…';
     var total = p.files.reduce(function (a, f) { return a + (f.size || 0); }, 0);
-    fetch(p.host.replace(/\/$/, '') + '/health', { cache: 'no-store', referrerPolicy: 'no-referrer' }).then(function (r) { return r.json(); }).then(function () {
+    hostOf(p).then(function (h) { return fetch(h + '/health', { cache: 'no-store', referrerPolicy: 'no-referrer' }); }).then(function (r) { return r.json(); }).then(function () {
       $('hdot').className = 'dot ok'; $('htext').textContent = p.files.length + (p.files.length === 1 ? ' archivo' : ' archivos') + ' · ' + size(total) + ' · listo para descargar';
     }, function () {
       $('hdot').className = 'dot bad'; $('htext').textContent = 'El equipo que guarda los archivos no responde ahora (puede estar apagado). Prueba más tarde.';
